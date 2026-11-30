@@ -141,7 +141,7 @@ def plot_cape_pe10(
     # -----------------------------------------------------------------------
     # Title
     # -----------------------------------------------------------------------
-    ax.set_title("CAPE Price E10 Ratio", fontsize=13, color="black", pad=12)
+    ax.set_title("Shiller CAPE ratio (P/E10)", fontsize=13, color="black", pad=12)
 
     plt.tight_layout()
     return fig

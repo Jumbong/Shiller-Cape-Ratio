@@ -1,0 +1,118 @@
+"""Generate the CAPE study's tables and figures."""
+
+import argparse
+from pathlib import Path
+
+import matplotlib
+import pandas as pd
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+
+from cape_crisis_chart import plot_cape_crises
+from cape_interest_chart import plot_cape_interest
+from cape_model import FORECAST_START, PAPER_END, fit_cape_model, stationarity_tests
+from cape_pe10_chart import plot_cape_pe10
+from data_cleaning import load_shiller
+from nvidia_growth_chart import plot_nvidia_revenue
+from schroders_chart4 import compute_recession_pe_lows, plot_chart4
+from shiller_figure import plot_shiller_figure1
+
+
+ROOT = Path(__file__).resolve().parents[1]
+INPUTS = ROOT / "01_INPUTS"
+OUTPUTS = ROOT / "03_OUTPUTS"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, default=INPUTS / "ie_data.xls")
+    parser.add_argument("--output-dir", type=Path, default=OUTPUTS)
+    args = parser.parse_args()
+
+    data = load_shiller(args.input)
+    data["date"] = pd.to_datetime(data["date"])
+    train, forecast, model = fit_cape_model(data)
+    nvidia = pd.read_csv(INPUTS / "nvidia_revenue.csv")
+    recessions = compute_recession_pe_lows(data)
+    adf = stationarity_tests(train)
+    historical = forecast.loc[forecast["date"] <= PAPER_END].copy()
+    jan_2015 = forecast.loc[forecast["date"].eq("2015-01-01")]
+    if historical.empty or jan_2015.empty:
+        raise ValueError("The study requires CAPE data for 2005–2014 and January 2015.")
+    jan_2015 = jan_2015.iloc[0]
+    historical["real_10y_stock_return"] = float("nan")
+
+    figures = {
+        "01_cape_market_peaks": plot_cape_crises(data),
+        "02_recession_pe_lows": plot_chart4(data),
+        "03_siegel_figure_1": return_figure(
+            train, historical,
+            "CAPE and 10-year real stock returns, 1881–2014<br>"
+            "<sup>Siegel (2016), Figure 1 · OLS fit through 2004 · Forecasts from 2005</sup>",
+        ),
+        "04_cape_history": plot_cape_pe10(data),
+        "05_nvidia_revenue": plot_nvidia_revenue(nvidia),
+        "06_cape_and_interest_rates": plot_cape_interest(data),
+        "07_cape_return_forecasts": return_figure(
+            train, forecast,
+            "CAPE and 10-year real stock returns through "
+            f"{forecast['date'].iloc[-1]:%b %Y}<br>"
+            "<sup>Fixed 1881–2004 fit · Forecasts for CAPE months from 2005</sup>",
+        ),
+    }
+
+    output = args.output_dir
+    output.mkdir(parents=True, exist_ok=True)
+    for name, figure in figures.items():
+        if isinstance(figure, matplotlib.figure.Figure):
+            figure.savefig(output / f"{name}.png", dpi=150, bbox_inches="tight")
+            plt.close(figure)
+        else:
+            figure.write_html(output / f"{name}.html", include_plotlyjs="cdn", div_id=name)
+
+    data.to_csv(output / "shiller_monthly.csv", index=False, date_format="%Y-%m-%d")
+    adf.to_csv(output / "stationarity_adf.csv", index=False)
+    recessions.to_csv(output / "recession_pe_lows.csv", index=False)
+    pd.concat([train, forecast], ignore_index=True).to_csv(
+        output / "cape_return_forecasts.csv", index=False, date_format="%Y-%m-%d"
+    )
+    pd.DataFrame({
+        "coefficient": model["coefficients"],
+        "hac_standard_error": model["std_errors"],
+        "hac_t_statistic": model["t_stats"],
+        "hac_p_value": model["p_values"],
+    }).rename_axis("term").to_csv(output / "cape_model_coefficients.csv")
+
+    metrics = pd.Series({
+        "observations": model["n_obs"],
+        "r_squared": model["r2"],
+        "hac_lags": model["n_lags_hac"],
+        "jan_2015_cape": jan_2015["cape"],
+        "jan_2015_forecast_return": jan_2015["forecast_return"],
+    }, name="value")
+    metrics.rename_axis("metric").to_csv(output / "cape_model_metrics.csv")
+
+    print(model["equation"])
+    print(f"January 2015 forecast: {jan_2015['forecast_return']:.2%}")
+    print(f"Outputs saved to {output.resolve()}")
+
+
+def return_figure(train: pd.DataFrame, forecast: pd.DataFrame, title: str):
+    return plot_shiller_figure1(
+        dates_train=train["date"],
+        actual_train=train["real_10y_stock_return"] * 100,
+        fitted_train=train["fitted_return"] * 100,
+        dates_test=forecast["date"],
+        actual_test=forecast["real_10y_stock_return"] * 100,
+        forecast_test=forecast["forecast_return"] * 100,
+        cape=pd.concat([train["cape"], forecast["cape"]]),
+        dates_cape=pd.concat([train["date"], forecast["date"]]),
+        split_date=FORECAST_START,
+        title=title,
+    )
+
+
+if __name__ == "__main__":
+    main()

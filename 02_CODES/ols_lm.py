@@ -49,7 +49,7 @@ def lm(
     X_forecast: pd.Series | pd.DataFrame | np.ndarray | None = None,
 ) -> dict:
     """
-    OLS regression with Newey-West HAC standard errors (equivalent to R's lm).
+    OLS regression with Newey-West HAC standard errors.
 
     Parameters
     ----------
@@ -122,7 +122,7 @@ def lm(
 
     # -- 4. Newey-West HAC standard errors --------------------------------
     if n_lags is None:
-        n_lags = int(4 * (n / 100) ** (2 / 9))   # Andrews (1991) rule
+        n_lags = int(4 * (n / 100) ** (2 / 9))
 
     hac    = result.get_robustcov_results(cov_type="HAC", maxlags=n_lags)
     names  = X_clean.columns.tolist()
@@ -211,8 +211,3 @@ def _build_equation(
             t_line += f"        {label}"
 
     return equation + "\n" + t_line
-
-
-# ---------------------------------------------------------------------------
-# Standalone demo — reproduces Campbell & Shiller (1998) regression
-# ---------------------------------------------------------------------------

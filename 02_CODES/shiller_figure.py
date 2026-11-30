@@ -1,49 +1,8 @@
-"""
-shiller_figure1.py
-==================
-DRY agent to reproduce Shiller Figure 1 with train/test split:
-  - Train (1881–2004): solid lines
-  - Test  (2005+)    : dotted lines + grey shaded area
-  - Actual Returns + Forecast Returns (fitted/predicted) + CAPE Ratio
-
-Usage
------
-    from shiller_figure1 import plot_shiller_figure1
-    from shiller_loader import load_shiller
-    from ols_lm import lm
-    import numpy as np, pandas as pd
-
-    df = load_shiller("ie_data.xls")
-    df["date"] = pd.to_datetime(df["date"])
-
-    d_train = df[(df["date"] >= "1881-01-01") & (df["date"] <= "2004-12-01")].dropna(subset=["cape","real_10y_stock_return"])
-    d_test  = df[df["date"] >= "2005-01-01"].dropna(subset=["cape"])
-
-    result = lm(
-        y          = d_train["real_10y_stock_return"] * 100,
-        X          = np.log(d_train["cape"]),
-        y_name     = "RET_t",
-        x_names    = ["log(CAPE_t)"],
-        X_forecast = np.log(d_test["cape"]),
-    )
-
-    fig = plot_shiller_figure1(
-        dates_train   = d_train["date"],
-        actual_train  = d_train["real_10y_stock_return"] * 100,
-        fitted_train  = result["fitted"],
-        dates_test    = d_test["date"],
-        actual_test   = d_test["real_10y_stock_return"] * 100,
-        forecast_test = result["forecast"],
-        cape          = pd.concat([d_train["cape"], d_test["cape"]]),
-        dates_cape    = pd.concat([d_train["date"], d_test["date"]]),
-    )
-    fig.show()
-"""
+"""Plot CAPE alongside fitted and realized forward stock returns."""
 
 from __future__ import annotations
 
 import pandas as pd
-import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
@@ -83,10 +42,10 @@ def plot_shiller_figure1(
     ----------
     dates_train   : Dates for the training period.
     actual_train  : Actual 10Y returns in % — train period.
-    fitted_train  : Fitted (in-sample) forecast — train period.
+    fitted_train  : Fitted (in-sample) returns in % — train period.
     dates_test    : Dates for the test period.
     actual_test   : Actual 10Y returns in % — test (NaN for most recent obs).
-    forecast_test : Out-of-sample forecast from lm() — test period.
+    forecast_test : Out-of-sample return forecasts in % — test period.
     cape          : Full CAPE ratio series (train + test).
     dates_cape    : Dates matching cape series.
     split_date    : Date of the train/test cut (default '2005-01-01').
@@ -119,9 +78,6 @@ def plot_shiller_figure1(
         x1         = dates_test.iloc[-1] + pd.DateOffset(months=6),
         fillcolor  = _GREY_SHADE,
         line_width = 0,
-        annotation_text     = "Out-of-sample (Test)",
-        annotation_position = "top left",
-        annotation_font     = dict(color="grey", size=10),
     )
 
     # -----------------------------------------------------------------------
@@ -139,14 +95,15 @@ def plot_shiller_figure1(
     # -----------------------------------------------------------------------
     # 3. Actual Returns — TEST (dotted orange)
     # -----------------------------------------------------------------------
-    fig.add_trace(go.Scatter(
-        x    = dates_test,
-        y    = actual_test,
-        name = "Actual Returns — Test",
-        mode = "lines",
-        line = dict(color=_ORANGE, width=1.4, dash="dot"),
-        hovertemplate = "<b>Actual (Test)</b><br>%{x|%Y-%m}<br>%{y:.2f}%<extra></extra>",
-    ), secondary_y=False)
+    if actual_test.notna().any():
+        fig.add_trace(go.Scatter(
+            x    = dates_test,
+            y    = actual_test,
+            name = "Actual Returns — Test",
+            mode = "lines",
+            line = dict(color=_ORANGE, width=1.4, dash="dot"),
+            hovertemplate = "<b>Actual (Test)</b><br>%{x|%Y-%m}<br>%{y:.2f}%<extra></extra>",
+        ), secondary_y=False)
 
     # -----------------------------------------------------------------------
     # 4. Forecast Returns — TRAIN fitted (solid green)

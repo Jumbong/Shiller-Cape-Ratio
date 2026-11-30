@@ -1,16 +1,4 @@
-"""
-shiller_loader.py
-=================
-DRY agent to load and format Shiller's ie_data.xls into a clean pandas DataFrame.
-
-Usage
------
-    from shiller_loader import load_shiller
-
-    df = load_shiller("ie_data.xls")
-    df = load_shiller("ie_data.xls", start="1881-01-01", end="2014-12-01")
-    df = load_shiller("ie_data.xls", cols=["date", "cape", "real_price"])
-"""
+"""Load the monthly stock market data from Shiller's Excel workbooks."""
 
 from __future__ import annotations
 
@@ -49,11 +37,8 @@ _COLUMNS: dict[int, tuple[str, str]] = {
     21: ("real_10y_excess_return",     "10-Year annualized real excess return (stocks minus bonds)"),
 }
 
-_DROP_IDX  = {13, 15}                          # empty source columns
-_KEEP_IDX  = [i for i in _COLUMNS if i not in _DROP_IDX]
-_COL_NAMES = [_COLUMNS[i][0] for i in _KEEP_IDX]
-
-_DATA_START_ROW = 8   # first row of actual data in the sheet (0-indexed)
+_DATA_START_ROW = 8
+_DEFAULT_WORKBOOK = Path(__file__).resolve().parents[1] / "01_INPUTS" / "ie_data.xls"
 
 
 # ---------------------------------------------------------------------------
@@ -61,7 +46,7 @@ _DATA_START_ROW = 8   # first row of actual data in the sheet (0-indexed)
 # ---------------------------------------------------------------------------
 
 def load_shiller(
-    filepath: str | Path = "ie_data.xls",
+    filepath: str | Path = _DEFAULT_WORKBOOK,
     cols: Sequence[str] | None = None,
 ) -> pd.DataFrame:
     """
@@ -78,8 +63,8 @@ def load_shiller(
     Returns
     -------
     pd.DataFrame
-        - Column ``date``  : datetime64[ns], first day of each month.
-        - All other columns: float64 (Shiller 'NA' → np.nan).
+        - Column ``date``  : ISO string for the first day of each month.
+        - All other columns: numeric (Shiller 'NA' → np.nan).
         - Sorted ascending by date, index reset to 0-based integer.
 
     Raises
@@ -104,8 +89,10 @@ def load_shiller(
     raw[numeric_cols] = raw[numeric_cols].apply(pd.to_numeric, errors="coerce")
 
     # -- 4. Drop helper column --------------------------------------------
-    raw = raw.drop(columns=["date_shiller", "date_fraction"], errors="ignore")
-
+    raw = raw.drop(columns=["date_shiller", "date_fraction"])
+    raw = raw.sort_values("date", ignore_index=True)
+    if raw["date"].duplicated().any():
+        raise ValueError(f"Duplicate monthly observations in {filepath}")
 
     # -- 5. Column selection ----------------------------------------------
     if cols is not None:
@@ -120,12 +107,12 @@ def load_shiller(
 def shiller_info() -> pd.DataFrame:
     """Return a DataFrame describing all available columns."""
     rows = [
-        {"column": _COLUMNS[i][0], "description": _COLUMNS[i][1]}
-        for i in _KEEP_IDX
-        if _COLUMNS[i][0] not in ("date_shiller", "date_fraction")
+        {"column": name, "description": description}
+        for name, description in _COLUMNS.values()
+        if name not in ("date_shiller", "date_fraction")
     ]
     # Insert the constructed `date` column at position 0
-    rows.insert(0, {"column": "date", "description": "Date (datetime64, first day of month)"})
+    rows.insert(0, {"column": "date", "description": "First day of month (YYYY-MM-DD)"})
     return pd.DataFrame(rows)
 
 
@@ -135,24 +122,19 @@ def shiller_info() -> pd.DataFrame:
 
 def _read_raw(filepath: Path) -> pd.DataFrame:
     """Read the raw Data sheet, keep only mapped columns, name them."""
-    try:
-        import xlrd  # noqa: F401
-    except ImportError as exc:
-        raise ImportError("xlrd is required: pip install xlrd") from exc
+    raw = pd.read_excel(filepath, sheet_name="Data", header=None, engine="xlrd")
+    # The 2023 workbook has a second Date column before the market series.
+    headers = raw.iloc[_DATA_START_ROW - 1]
+    price_columns = headers.index[headers.eq("P")]
+    if len(price_columns) != 1:
+        raise ValueError(f"Could not identify the Shiller Data sheet layout in {filepath}")
+    offset = price_columns[0] - 1
+    positions = [0 if index == 0 else index + offset for index in _COLUMNS]
+    if positions[-1] >= raw.shape[1] or headers.iloc[12 + offset] != "CAPE":
+        raise ValueError(f"Unsupported Shiller Data sheet layout in {filepath}")
+    df = raw.iloc[_DATA_START_ROW:, positions].copy()
+    df.columns = [name for name, _ in _COLUMNS.values()]
 
-    raw = pd.read_excel(
-        filepath,
-        sheet_name="Data",
-        header=None,
-        skiprows=_DATA_START_ROW,
-        engine="xlrd",
-    )
-    # Keep only indexed columns that exist
-    valid_idx = [i for i in _KEEP_IDX if i < raw.shape[1]]
-    df = raw.iloc[:, valid_idx].copy()
-    df.columns = [_COLUMNS[i][0] for i in valid_idx]
-
-    # Drop rows where date_shiller is clearly not a number
     df = df[pd.to_numeric(df["date_shiller"], errors="coerce").notna()]
     return df.reset_index(drop=True)
 
@@ -164,12 +146,11 @@ def _parse_date(df: pd.DataFrame) -> pd.DataFrame:
     correctly. Excel's date system only supports dates from 1900-01-01;
     earlier dates stored as datetime64 appear as '1/0/1900'.
     """
-    def _to_str(x: float) -> str | None:
-        if pd.isna(x):
-            return None
+    def _to_str(x: float) -> str:
         year  = int(x)
         month = int(round((x - year) * 100))
-        month = max(1, min(month, 12))          # clamp to valid month
+        if not 1 <= month <= 12:
+            raise ValueError(f"Invalid Shiller month: {x}")
         return f"{year:04d}-{month:02d}-01"
 
     decimal = pd.to_numeric(df["date_shiller"], errors="coerce")
@@ -184,35 +165,3 @@ def _validate_cols(requested: Sequence[str], available: list[str]) -> None:
             f"Unknown column(s): {sorted(unknown)}\n"
             f"Available: {sorted(available)}"
         )
-
-
-# ---------------------------------------------------------------------------
-# Quick smoke-test when run directly
-# ---------------------------------------------------------------------------
-if __name__ == "__main__":
-    import sys
-
-    path = "/Users/juniorjumbong/Desktop/personal-website/00_tds/02_Shiller_PE_Ratio_CAPE/datasets/ie_data.xls"
-
-    print("=" * 60)
-    print("AVAILABLE COLUMNS")
-    print("=" * 60)
-    print(shiller_info().to_string(index=False))
-
-    print("\n" + "=" * 60)
-    print("FULL LOAD")
-    print("=" * 60)
-    df = load_shiller(path)
-    print(f"Shape : {df.shape}")
-    print(f"Dtypes:\n{df.dtypes}")
-    print(f"\nHead:\n{df.head(3).to_string()}")
-    print(f"\nTail:\n{df.tail(3).to_string()}")
-    print(f"\nNaN per column:\n{df.isna().sum().to_string()}")
-
-    print("\n" + "=" * 60)
-    print("FILTERED EXAMPLE: CAPE + real_price (1881-2014)")
-
-    # save to excel to check formatting (especially pre-1900 dates)
-    output_path = Path("/Users/juniorjumbong/Desktop/personal-website/00_tds/02_Shiller_PE_Ratio_CAPE/datasets/shiller_with_date_in_string_format.xlsx")
-    df.to_excel(output_path, index=False)
-    print(f"\nSaved full DataFrame to {output_path} for manual inspection.")

@@ -1,0 +1,7 @@
+matplotlib==3.10.0
+numpy==2.2.1
+pandas==2.2.3
+plotly==6.1.1
+scipy==1.14.1
+statsmodels==0.14.4
+xlrd==2.0.2

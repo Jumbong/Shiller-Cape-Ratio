@@ -18,7 +18,6 @@ from __future__ import annotations
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
-import matplotlib.dates as mdates
 
 
 # ---------------------------------------------------------------------------
@@ -80,7 +79,7 @@ def plot_cape_interest(
     ax2 = ax1.twinx()
     ax2.plot(gs10_data["date"], gs10_data["gs10"],
              color=_RED, linewidth=1.1, linestyle="--",
-             dashes=(4, 2), zorder=2, label="Long-Term Interest Rates")
+             dashes=(4, 2), zorder=2, label="Nominal Long-Term Interest Rates")
 
     # -- 3. Horizontal grid lines (left axis) --------------------------------
     ax1.yaxis.set_major_locator(ticker.MultipleLocator(5))
@@ -146,7 +145,7 @@ def plot_cape_interest(
     # -----------------------------------------------------------------------
     ax2.set_ylim(0, 18)
     ax2.yaxis.set_major_locator(ticker.MultipleLocator(2))
-    ax2.set_ylabel("Long-Term Interest Rates",
+    ax2.set_ylabel("Nominal long-term interest rate (%)",
                    color=_RED, fontsize=12, fontweight="bold")
     ax2.tick_params(axis="y", colors=_RED, labelsize=11)
 
@@ -161,7 +160,8 @@ def plot_cape_interest(
     # -----------------------------------------------------------------------
     # Title
     # -----------------------------------------------------------------------
-    ax1.set_title("CAPE Price E10 Ratio", fontsize=13, color="black", pad=12)
+    ax1.set_title("Shiller CAPE and nominal long-term interest rates",
+                  fontsize=13, color="black", pad=12)
 
     plt.tight_layout()
     return fig

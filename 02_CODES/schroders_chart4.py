@@ -20,12 +20,11 @@ Usage
 from __future__ import annotations
 
 import pandas as pd
-import numpy as np
 import plotly.graph_objects as go
 
 
 # ---------------------------------------------------------------------------
-# NBER recession dates — exactly matching the Schroders chart x-axis labels
+# NBER peak and trough months for the recessions covered in the chart.
 # ---------------------------------------------------------------------------
 NBER_RECESSIONS: list[tuple[str, str, str]] = [
     # (start,        end,          x-axis label)
@@ -33,13 +32,13 @@ NBER_RECESSIONS: list[tuple[str, str, str]] = [
     ("1937-05-01", "1938-06-01", "May 1937-Jun 1938"),
     ("1945-02-01", "1945-10-01", "Feb-Oct 1945"),
     ("1948-11-01", "1949-10-01", "Nov 1948-Oct 1949"),
-    ("1953-07-01", "1954-05-01", "Jul 1953-May 1957"),
+    ("1953-07-01", "1954-05-01", "Jul 1953-May 1954"),
     ("1957-08-01", "1958-04-01", "Aug 1957-Apr 1958"),
     ("1960-04-01", "1961-02-01", "Apr 1960-Feb 1961"),
     ("1969-12-01", "1970-11-01", "Dec 1969-Nov 1970"),
     ("1973-11-01", "1975-03-01", "Nov 1973-Mar 1975"),
     ("1980-01-01", "1980-07-01", "Jan-Jul 1980"),
-    ("1981-07-01", "1982-11-01", "Jul 1981-Nove 1982"),
+    ("1981-07-01", "1982-11-01", "Jul 1981-Nov 1982"),
     ("1990-07-01", "1991-03-01", "Jul 1990-Mar 1991"),
     ("2001-03-01", "2001-11-01", "Mar-Nov 2001"),
     ("2007-12-01", "2009-06-01", "Dec 2007-Jun 2009"),
@@ -72,7 +71,7 @@ def compute_recession_pe_lows(
     df : pd.DataFrame
         Output of load_shiller() — must contain 'date', 'real_price', 'real_earnings'.
     recessions : list of (start, end, label)
-        NBER recession periods.
+        NBER peak and trough months. The recession window starts after the peak.
     latest_date : str
         Reference date for the "Latest" horizontal line.
 
@@ -84,27 +83,24 @@ def compute_recession_pe_lows(
     df["date"] = pd.to_datetime(df["date"])
     df = df.sort_values("date").reset_index(drop=True)
 
-    # Trailing 12-month P/E: price divided by 12-month rolling average of earnings
-    # More accurate than simple price/earnings since real_earnings is already annualized
-    # by Shiller via linear interpolation of quarterly data
-    df["earnings_12m_avg"] = df["real_earnings"].rolling(window=12).mean()
-    df["pe"]               = df["real_price"] / df["earnings_12m_avg"]
+    # Shiller's earnings already cover the trailing 12 months.
+    df["pe"] = df["real_price"] / df["real_earnings"].where(df["real_earnings"] > 0)
 
     rows = []
     for start, end, label in recessions:
-        mask   = (df["date"] >= start) & (df["date"] <= end)
+        mask   = (df["date"] > pd.Timestamp(start)) & (df["date"] <= pd.Timestamp(end))
         pe_min = df.loc[mask, "pe"].min()
-        if not np.isnan(pe_min):
+        if pd.notna(pe_min):
             rows.append({"label": label, "pe_min": pe_min,
                          "start": start, "end": end})
 
-    result = pd.DataFrame(rows)
+    result = pd.DataFrame(rows, columns=["label", "pe_min", "start", "end"])
 
     # Latest PE value
-    latest_mask = df["date"] == pd.Timestamp(latest_date)
-    result.attrs["pe_latest"] = float(df.loc[latest_mask, "pe"].values[0]) \
-        if latest_mask.any() else df["pe"].dropna().iloc[-1]
-    result.attrs["pe_avg"]    = result["pe_min"].mean()
+    reference = df.loc[df["date"] <= pd.Timestamp(latest_date)].dropna(subset=["pe"])
+    result.attrs["pe_latest"] = float(reference["pe"].iloc[-1])
+    result.attrs["reference_date"] = reference["date"].iloc[-1]
+    result.attrs["pe_avg"] = result["pe_min"].mean()
 
     return result
 
@@ -113,10 +109,10 @@ def plot_chart4(
     df: pd.DataFrame,
     recessions: list[tuple[str, str, str]] = NBER_RECESSIONS,
     latest_date: str = _LATEST_DATE,
-    title: str = "Chart 4: Lows in the 12-month trailing S&P P/E<br>ratio during recessions",
+    title: str = "Lows in the 12-month trailing S&P P/E during recessions",
 ) -> go.Figure:
     """
-    Reproduce Schroders Chart 4 as an interactive Plotly figure.
+    Plot the recession lows using Shiller's market series and NBER dates.
 
     Parameters
     ----------
@@ -163,7 +159,7 @@ def plot_chart4(
         y          = pe_latest,
         line_color = _LATEST_COLOUR,
         line_width = 2,
-        annotation_text     = f"Latest ({pe_latest:.1f})",
+        annotation_text     = f"{data.attrs['reference_date']:%b %Y} ({pe_latest:.1f})",
         annotation_position = "top left",
         annotation_font     = dict(color=_LATEST_COLOUR, size=10),
     )
@@ -174,8 +170,8 @@ def plot_chart4(
         plot_bgcolor  = "white",
         paper_bgcolor = "white",
         yaxis = dict(
-            range     = [0, 25],
-            tickvals  = [0, 5, 10, 15, 20, 25],
+            range     = [0, max(25, 1.15 * max(pe_latest, data["pe_min"].max()))],
+            dtick     = 5,
             showgrid  = True,
             gridcolor = "rgba(200,200,200,0.3)",
             zeroline  = False,
@@ -191,7 +187,7 @@ def plot_chart4(
             font        = dict(size=10),
         ),
         margin = dict(l=50, r=30, t=70, b=150),
-        width  = 600,
+        width  = 850,
         height = 520,
         showlegend = True,
     )

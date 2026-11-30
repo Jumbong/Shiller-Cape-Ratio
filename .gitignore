@@ -1,0 +1,22 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.env
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Local copies of third-party publications and earlier project drafts/outputs
+/01_INPUTS/*.pdf
+/02_CODES/archive/
+/03_OUTPUTS/archive/

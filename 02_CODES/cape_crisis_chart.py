@@ -17,7 +17,6 @@ Usage
 from __future__ import annotations
 
 import pandas as pd
-import numpy as np
 import plotly.graph_objects as go
 
 
@@ -27,40 +26,30 @@ import plotly.graph_objects as go
 CRISIS_PEAKS: list[dict] = [
     {
         "date":        "1929-09-01",
-        "cape":        32.6,
         "label":       "1929<br>Great Depression",
         "ax": -40, "ay": -50,
     },
     {
         "date":        "1999-12-01",
-        "cape":        44.2,
         "label":       "2000<br>Dot-com Bubble",
         "ax": 40, "ay": -50,
     },
     {
         "date":        "2007-05-01",
-        "cape":        27.5,
         "label":       "2007<br>Financial Crisis",
         "ax": 50, "ay": -45,
-    },
-    {
-        "date":        "2026-01-01",
-        "cape":        39.6,
-        "label":       "Today<br>(Apr 2026)",
-        "ax": -80, "ay": -50,
     },
 ]
 
 _BLUE      = "#1a4f8a"
 _RED       = "#d32f2f"
-_LIGHT_GREY = "rgba(220,220,220,0.4)"
 
 
 def plot_cape_crises(
     df: pd.DataFrame,
     start: str = "1881-01-01",
-    end:   str = "2026-04-01",
-    title: str = "",
+    end: str | None = None,
+    title: str = "CAPE ratio around major market peaks",
 ) -> go.Figure:
     """
     Plot the Shiller CAPE ratio from 1881 to today,
@@ -73,7 +62,7 @@ def plot_cape_crises(
     start : str
         Start date (default 1881-01-01).
     end : str
-        End date (default 2026-04-01).
+        End date. Defaults to the latest CAPE observation in the input.
     title : str
         Optional figure title.
 
@@ -84,8 +73,11 @@ def plot_cape_crises(
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"])
     df = df.dropna(subset=["cape"])
-    mask = (df["date"] >= start) & (df["date"] <= end)
-    d = df[mask].reset_index(drop=True)
+    end = pd.Timestamp(end) if end is not None else df["date"].max()
+    d = df.loc[df["date"].between(pd.Timestamp(start), end)].sort_values("date")
+    values = d.set_index("date")["cape"]
+    latest = d["date"].iloc[-1]
+    upper_limit = max(50, float(values.max()) + 5)
 
     fig = go.Figure()
 
@@ -112,9 +104,17 @@ def plot_cape_crises(
     )
 
     # -- 3. Red circles + annotations at crisis peaks ----------------------
-    for crisis in CRISIS_PEAKS:
+    markers = CRISIS_PEAKS + [{
+        "date": latest,
+        "label": f"Latest observation<br>({latest:%b %Y})",
+        "ax": -80,
+        "ay": -50,
+    }]
+    for crisis in markers:
         date = pd.Timestamp(crisis["date"])
-        cape = crisis["cape"]
+        if date not in values.index:
+            continue
+        cape = values.loc[date]
         label = crisis["label"]
 
         # Red circle marker
@@ -138,7 +138,7 @@ def plot_cape_crises(
         fig.add_annotation(
             x          = date,
             y          = cape,
-            text       = f"<b>{label}</b><br>CAPE: {cape:.0f}",
+            text       = f"<b>{label}</b><br>CAPE: {cape:.1f}",
             showarrow  = True,
             arrowhead  = 2,
             arrowcolor = _RED,
@@ -154,7 +154,7 @@ def plot_cape_crises(
 
     # -- 4. Shade "extreme" zone (above 30) --------------------------------
     fig.add_hrect(
-        y0        = 30, y1 = 50,
+        y0        = 30, y1 = upper_limit,
         fillcolor = "rgba(211,47,47,0.07)",
         line_width = 0,
         annotation_text     = "Extreme zone (CAPE > 30)",
@@ -177,11 +177,11 @@ def plot_cape_crises(
             tickformat = "%Y",
             dtick      = "M240",
             tickangle  = 0,
-            range      = [pd.Timestamp(start), pd.Timestamp('2027-01-01')],
+            range      = [pd.Timestamp(start), latest + pd.DateOffset(years=1)],
         ),
         yaxis = dict(
-            range     = [0, 50],
-            tickvals  = list(range(0, 51, 10)),
+            range     = [0, upper_limit],
+            dtick     = 10,
             showgrid  = True,
             gridcolor = "rgba(200,200,200,0.3)",
             zeroline  = False,
