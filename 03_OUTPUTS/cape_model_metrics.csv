@@ -1,6 +1,10 @@
-metric,value
-observations,1488.0
-r_squared,0.35246058242074907
-hac_lags,119.0
-jan_2015_cape,26.492295420383137
-jan_2015_forecast_return,0.018989684424945138
+metric,value,observation_date
+observations,1488.0,
+r_squared,0.35246058242074907,
+hac_lags,119.0,
+jan_2015_cape,26.492295420383112,2015-01-01
+jan_2015_forecast_return,0.018989684424945297,2015-01-01
+latest_cape,39.37447698728812,2026-11-01
+latest_forecast_return,-0.012470702727631218,2026-11-01
+latest_realized_10y_return,0.11346171897459856,2016-11-01
+latest_trailing_pe,25.95240866800269,2026-09-01
