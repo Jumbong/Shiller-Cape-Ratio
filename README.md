@@ -16,15 +16,21 @@ python -m pip install -r requirements.txt
 python 02_CODES/launch.py
 ```
 
-The script reads `01_INPUTS/ie_data.xls` and writes the figures and tables to
-`03_OUTPUTS/`. The included workbook was downloaded from Shiller Data on
-November 30, 2026. [Official data page](https://shillerdata.com/)
+The CAPE analysis uses the official `01_INPUTS/ie_data.xls` workbook
+downloaded on November 30, 2026. The NVIDIA figures use reported annual
+revenue from `01_INPUTS/nvidia_revenue.csv`. The script saves the figures
+and tables to `03_OUTPUTS/`. [Official Shiller data page](https://shillerdata.com/)
 
 ## Project structure
 
-- [01_INPUTS](01_INPUTS/) contains the official Shiller workbook and the reference for the Siegel article.
+- [01_INPUTS](01_INPUTS/) contains the official Shiller workbook, the NVIDIA revenue series and the reference for the Siegel article.
 - [02_CODES](02_CODES/) contains the loader, statistical models, chart functions and `launch.py`.
-- [03_OUTPUTS](03_OUTPUTS/) contains six figures and six CSV tables. Download or open the HTML files locally with an internet connection to load Plotly.
+- [03_OUTPUTS](03_OUTPUTS/) contains the figures and six CSV tables. Download or open the HTML files locally with an internet connection to load Plotly.
+
+## Publication figures
+
+- [S&P 500 valuations at recession lows (PNG)](03_OUTPUTS/02_recession_pe_lows.png)
+- NVIDIA annual revenue, FY2016–FY2026. [Linear scale (PNG)](03_OUTPUTS/05_nvidia_revenue.png) · [Logarithmic scale (PNG)](03_OUTPUTS/05_nvidia_revenue_log.png)
 
 ## Method and results
 

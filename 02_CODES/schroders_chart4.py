@@ -21,6 +21,9 @@ from __future__ import annotations
 
 import pandas as pd
 import plotly.graph_objects as go
+from matplotlib import pyplot as plt
+from matplotlib.figure import Figure
+from matplotlib.ticker import MultipleLocator
 
 
 # ---------------------------------------------------------------------------
@@ -193,5 +196,42 @@ def plot_chart4(
     )
 
     return fig
+
+
+def plot_recession_pe_lows(data: pd.DataFrame) -> Figure:
+    """Draw the recession comparison as a publication-ready static figure."""
+    figure, axis = plt.subplots(figsize=(11.2, 6.5), facecolor="white")
+    figure.subplots_adjust(left=0.09, right=0.97, top=0.72, bottom=0.30)
+    figure.text(0.09, 0.94, "S&P 500 valuations at recession lows", fontsize=23,
+                fontweight="bold", color=_BAR_COLOUR, va="top")
+    figure.text(0.09, 0.865, "Minimum trailing 12-month P/E in each recession",
+                fontsize=12, color="#546477", va="top")
+
+    average = data.attrs["pe_avg"]
+    latest = data.attrs["pe_latest"]
+    reference = data.attrs["reference_date"]
+    positions = range(len(data))
+    axis.bar(positions, data["pe_min"], width=0.72, color=_BAR_COLOUR, zorder=3)
+    axis.axhline(average, color="#4d8845", linewidth=1.6, zorder=4,
+                 label=f"Recession average  {average:.1f}×")
+    axis.axhline(latest, color="#00839a", linewidth=1.6, zorder=4,
+                 label=f"{reference:%b %Y} trailing P/E  {latest:.1f}×")
+    axis.set_xticks(positions, [label.replace("-", "–") for label in data["label"]],
+                    rotation=47, ha="right", rotation_mode="anchor", fontsize=9)
+    axis.set_xlim(-0.57, len(data) - 0.43)
+    axis.set_ylim(0, max(25, 1.15 * max(latest, data["pe_min"].max())))
+    axis.yaxis.set_major_locator(MultipleLocator(5))
+    axis.set_ylabel("Trailing P/E", labelpad=10, color="#546477")
+    axis.tick_params(axis="both", length=0, pad=7, labelcolor="#546477")
+    axis.grid(axis="y", color="#e3e8ed")
+    axis.set_axisbelow(True)
+    for spine in axis.spines.values():
+        spine.set_visible(False)
+
+    axis.legend(loc="lower left", bbox_to_anchor=(0, 1), frameon=False, ncol=2,
+                fontsize=10, labelcolor="#26364a", borderaxespad=0)
+    figure.text(0.09, 0.065, "Sources: Robert Shiller’s monthly workbook and NBER recession dates.",
+                fontsize=9, color="#546477")
+    return figure
 
 

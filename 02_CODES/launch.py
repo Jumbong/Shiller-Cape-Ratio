@@ -21,7 +21,8 @@ from cape_model import (
 )
 from cape_pe10_chart import plot_cape_pe10
 from data_cleaning import load_shiller, reconstruct_market_series
-from schroders_chart4 import compute_recession_pe_lows, plot_chart4
+from nvidia_growth_chart import plot_nvidia_revenue
+from schroders_chart4 import compute_recession_pe_lows, plot_chart4, plot_recession_pe_lows
 from shiller_figure import plot_shiller_figure1
 
 
@@ -83,6 +84,16 @@ def main() -> None:
             plt.close(figure)
         else:
             figure.write_html(output / f"{name}.html", include_plotlyjs="cdn", div_id=name)
+
+    nvidia = pd.read_csv(INPUTS / "nvidia_revenue.csv")
+    publication_figures = {
+        "02_recession_pe_lows": plot_recession_pe_lows(recessions),
+        "05_nvidia_revenue": plot_nvidia_revenue(nvidia),
+        "05_nvidia_revenue_log": plot_nvidia_revenue(nvidia, logarithmic=True),
+    }
+    for name, figure in publication_figures.items():
+        figure.savefig(output / f"{name}.png", dpi=240)
+        plt.close(figure)
 
     data.to_csv(output / "shiller_monthly.csv", index=False, date_format="%Y-%m-%d")
     adf.to_csv(output / "stationarity_adf.csv", index=False, date_format="%Y-%m-%d")
