@@ -15,6 +15,7 @@ RETURN_HORIZON_MONTHS = 120
 
 def fit_cape_model(
     data: pd.DataFrame,
+    n_lags: int | None = RETURN_HORIZON_MONTHS - 1,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     """Estimate Siegel's standard CAPE specification on monthly data."""
     columns = ["date", "cape", "real_10y_stock_return"]
@@ -38,22 +39,32 @@ def fit_cape_model(
         y_name="RET_t",
         x_names=["log10(CAPE_t)"],
         X_forecast=forecast["log10_cape"],
-        n_lags=RETURN_HORIZON_MONTHS - 1,
+        n_lags=n_lags,
     )
     train["fitted_return"] = result["fitted"].to_numpy()
     forecast["forecast_return"] = result["forecast"].to_numpy()
     return train, forecast, result
 
 
-def stationarity_tests(train: pd.DataFrame) -> pd.DataFrame:
-    """Run ADF tests on the same monthly sample as the CAPE regression."""
+def stationarity_tests(data: pd.DataFrame) -> pd.DataFrame:
+    """Run ADF tests on the common sample with observed ten-year returns."""
+    sample = data.loc[data["cape"] > 0].dropna(subset=["real_10y_stock_return"])
+    sample_start = sample["date"].iloc[0]
+    sample_end = sample["date"].iloc[-1]
+    log_cape = np.log10(sample["cape"])
+    series = {
+        "cape": sample["cape"],
+        "log10_cape": log_cape,
+        "delta_log10_cape": log_cape.diff().dropna(),
+        "real_10y_stock_return": sample["real_10y_stock_return"],
+    }
     rows = []
-    for name in ("cape", "log10_cape", "real_10y_stock_return"):
-        statistic, p_value, lags, nobs, critical, _ = adfuller(
-            train[name], autolag="AIC"
-        )
+    for name, values in series.items():
+        statistic, p_value, lags, nobs, critical, _ = adfuller(values, autolag="AIC")
         rows.append({
             "series": name,
+            "sample_start": sample_start,
+            "sample_end": sample_end,
             "adf_statistic": statistic,
             "p_value": p_value,
             "lags": lags,

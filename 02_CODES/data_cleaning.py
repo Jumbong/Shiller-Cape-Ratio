@@ -116,6 +116,19 @@ def shiller_info() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def reconstruct_market_series(data: pd.DataFrame, horizon_months: int) -> pd.DataFrame:
+    """Reconstruct CAPE and the forward real stock return from their components."""
+    monthly = data.set_index("date").asfreq("MS")
+    trailing_earnings = monthly["real_earnings"].shift(1).rolling(horizon_months).mean()
+    real_total_return = monthly["real_tr_price"].where(monthly["real_tr_price"] > 0)
+    forward_growth = real_total_return.shift(-horizon_months) / real_total_return
+    rebuilt = pd.DataFrame({
+        "cape_reconstructed": monthly["real_price"] / trailing_earnings.where(trailing_earnings > 0),
+        "real_10y_stock_return_reconstructed": forward_growth.pow(12 / horizon_months) - 1,
+    })
+    return data.join(rebuilt, on="date")
+
+
 # ---------------------------------------------------------------------------
 # Private helpers
 # ---------------------------------------------------------------------------

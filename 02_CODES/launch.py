@@ -12,9 +12,15 @@ import matplotlib.pyplot as plt
 
 from cape_crisis_chart import plot_cape_crises
 from cape_interest_chart import plot_cape_interest
-from cape_model import FORECAST_START, PAPER_END, fit_cape_model, stationarity_tests
+from cape_model import (
+    FORECAST_START,
+    PAPER_END,
+    RETURN_HORIZON_MONTHS,
+    fit_cape_model,
+    stationarity_tests,
+)
 from cape_pe10_chart import plot_cape_pe10
-from data_cleaning import load_shiller
+from data_cleaning import load_shiller, reconstruct_market_series
 from nvidia_growth_chart import plot_nvidia_revenue
 from schroders_chart4 import compute_recession_pe_lows, plot_chart4
 from shiller_figure import plot_shiller_figure1
@@ -33,10 +39,15 @@ def main() -> None:
 
     data = load_shiller(args.input)
     data["date"] = pd.to_datetime(data["date"])
+    data = reconstruct_market_series(data, RETURN_HORIZON_MONTHS)
     train, forecast, model = fit_cape_model(data)
+    _, _, model_automatic_lags = fit_cape_model(data, n_lags=None)
     nvidia = pd.read_csv(INPUTS / "nvidia_revenue.csv")
     recessions = compute_recession_pe_lows(data)
-    adf = stationarity_tests(train)
+    adf = pd.concat([
+        stationarity_tests(data).assign(sample="observed_returns"),
+        stationarity_tests(train).assign(sample="training"),
+    ], ignore_index=True)
     historical = forecast.loc[forecast["date"] <= PAPER_END].copy()
     jan_2015 = forecast.loc[forecast["date"].eq("2015-01-01")]
     if historical.empty or jan_2015.empty:
@@ -73,17 +84,24 @@ def main() -> None:
             figure.write_html(output / f"{name}.html", include_plotlyjs="cdn", div_id=name)
 
     data.to_csv(output / "shiller_monthly.csv", index=False, date_format="%Y-%m-%d")
-    adf.to_csv(output / "stationarity_adf.csv", index=False)
+    adf.to_csv(output / "stationarity_adf.csv", index=False, date_format="%Y-%m-%d")
     recessions.to_csv(output / "recession_pe_lows.csv", index=False)
     pd.concat([train, forecast], ignore_index=True).to_csv(
         output / "cape_return_forecasts.csv", index=False, date_format="%Y-%m-%d"
     )
-    pd.DataFrame({
-        "coefficient": model["coefficients"],
-        "hac_standard_error": model["std_errors"],
-        "hac_t_statistic": model["t_stats"],
-        "hac_p_value": model["p_values"],
-    }).rename_axis("term").to_csv(output / "cape_model_coefficients.csv")
+    coefficient_tables = []
+    for fit in (model, model_automatic_lags):
+        table = pd.DataFrame({
+            "coefficient": fit["coefficients"],
+            "hac_lags": fit["n_lags_hac"],
+            "hac_standard_error": fit["std_errors"],
+            "hac_t_statistic": fit["t_stats"],
+            "hac_p_value": fit["p_values"],
+        })
+        coefficient_tables.append(table)
+    pd.concat(coefficient_tables).rename_axis("term").to_csv(
+        output / "cape_model_coefficients.csv"
+    )
 
     metrics = pd.Series({
         "observations": model["n_obs"],
